@@ -1,0 +1,16 @@
+{
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "hosting": {
+    "public": ".",
+    "ignore": [
+      "firebase.json",
+      ".firebaserc",
+      "*.log",
+      "**/.*",
+      "**/node_modules/**",
+      "README.md"
+    ]
+  }
+}

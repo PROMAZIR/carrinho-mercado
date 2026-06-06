@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Carrinho de Compras</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css" />
+  <!-- ZXing: leitor de código de barras via câmera -->
+  <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.19.1/umd/index.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-analytics-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+</head>
+<body>
+
+<div class="app-wrapper">
+
+  <!-- HEADER -->
+  <header class="app-header">
+    <div class="header-logo">
+      <i class="ti ti-shopping-cart-filled" aria-hidden="true"></i>
+    </div>
+    <div class="header-text">
+      <h1>Carrinho de Compras</h1>
+      <p>Escaneie o código ou leia a etiqueta de preço</p>
+    </div>
+  </header>
+
+  <!-- TABS -->
+  <nav class="tabs" role="tablist">
+    <button class="tab active" onclick="switchTab('carrinho')" role="tab" aria-selected="true">
+      <i class="ti ti-shopping-cart" aria-hidden="true"></i> Carrinho
+    </button>
+    <button class="tab" onclick="switchTab('banco')" role="tab" aria-selected="false">
+      <i class="ti ti-database" aria-hidden="true"></i> Banco de Produtos
+    </button>
+    <button class="tab" onclick="switchTab('importar')" role="tab" aria-selected="false">
+      <i class="ti ti-file-import" aria-hidden="true"></i> Importar
+    </button>
+  </nav>
+
+  <!-- ==================== PANEL CARRINHO ==================== -->
+  <section class="panel active" id="panel-carrinho" role="tabpanel">
+
+    <!-- SCAN BOX -->
+    <div class="scan-box">
+
+      <!-- Linha principal de input -->
+      <div class="scan-grid">
+
+        <!-- Código com botão câmera -->
+        <div class="field-group fg-cod">
+          <label for="inp-cod">Código de barras</label>
+          <div class="input-with-btn">
+            <div class="input-icon-wrap" style="flex:1">
+              <i class="ti ti-barcode input-icon" aria-hidden="true"></i>
+              <input type="text" id="inp-cod" placeholder="EAN-13, EAN-8, UPC..." inputmode="numeric" autocomplete="off" />
+            </div>
+            <button class="btn-camera" id="btn-camera" onclick="toggleCamera()" title="Escanear com câmera" aria-label="Abrir câmera">
+              <i class="ti ti-camera" aria-hidden="true"></i>
+            </button>
+            <input type="file" id="price-photo" accept="image/*" capture="environment" onchange="onFotoPrecoSelecionada()" />
+            <label class="btn-camera btn-price-photo" for="price-photo" title="Ler etiqueta ou cartaz de preço" aria-label="Ler etiqueta ou cartaz de preço">
+              <i class="ti ti-tag" aria-hidden="true"></i>
+            </label>
+          </div>
+        </div>
+
+        <!-- Nome -->
+        <div class="field-group fg-nom">
+          <label for="inp-nom">Nome do produto</label>
+          <div class="input-icon-wrap">
+            <i class="ti ti-tag input-icon" aria-hidden="true"></i>
+            <input type="text" id="inp-nom" placeholder="Preenchido automaticamente" autocomplete="off" />
+          </div>
+        </div>
+
+        <!-- Preço -->
+        <div class="field-group fg-prc">
+          <label for="inp-prc">Preço (R$)</label>
+          <input type="number" id="inp-prc" placeholder="0,00" step="0.01" min="0" />
+        </div>
+
+        <!-- Qtd -->
+        <div class="field-group fg-qtd">
+          <label for="inp-qtd">Qtd</label>
+          <input type="number" id="inp-qtd" value="1" min="1" step="1" />
+        </div>
+
+        <button class="btn-add" onclick="adicionarAoCarrinho()">
+          <i class="ti ti-plus" aria-hidden="true"></i>
+          <span>Adicionar</span>
+        </button>
+
+        <!-- Imagem -->
+        <div class="field-group fg-img">
+          <label for="inp-img">Imagem do produto</label>
+          <div class="input-icon-wrap">
+            <i class="ti ti-photo input-icon" aria-hidden="true"></i>
+            <input type="url" id="inp-img" placeholder="URL da imagem no seu banco de dados" autocomplete="off" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Hint de status -->
+      <div class="hint" id="hint" role="status" aria-live="polite"></div>
+
+      <!-- Área da câmera -->
+      <div class="camera-area" id="camera-area" style="display:none">
+        <div class="camera-header">
+          <span><i class="ti ti-scan" aria-hidden="true"></i> Centralize as barras na horizontal</span>
+          <button class="btn-close-camera" onclick="fecharCamera()" aria-label="Fechar câmera">
+            <i class="ti ti-x" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div class="video-wrap">
+          <video id="video-scanner" autoplay muted playsinline></video>
+          <div class="scan-line"></div>
+          <div class="scan-corners">
+            <span class="corner tl"></span>
+            <span class="corner tr"></span>
+            <span class="corner bl"></span>
+            <span class="corner br"></span>
+          </div>
+        </div>
+        <p class="camera-tip">Mantenha boa luz, afaste um pouco o produto e deixe todas as barras dentro do quadro.</p>
+      </div>
+
+    </div><!-- /scan-box -->
+
+    <!-- STATS -->
+    <div class="stats-grid">
+      <div class="stat-card">
+        <span class="stat-label">Produtos</span>
+        <span class="stat-value" id="st-itens">0</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Unidades</span>
+        <span class="stat-value" id="st-unid">0</span>
+      </div>
+      <div class="stat-card highlight">
+        <span class="stat-label">Total estimado</span>
+        <span class="stat-value" id="st-total">R$ 0,00</span>
+      </div>
+    </div>
+
+    <!-- LISTA -->
+    <div class="lista-header">
+      <span class="lista-titulo" id="lbl-carrinho">Carrinho vazio</span>
+      <button class="btn-ghost-red" id="btn-limpar" style="display:none" onclick="limparCarrinho()">
+        <i class="ti ti-trash" aria-hidden="true"></i> Limpar tudo
+      </button>
+    </div>
+
+    <div class="lista" id="lista-carrinho" role="list"></div>
+
+    <div class="empty-state" id="empty-carrinho">
+      <i class="ti ti-barcode" aria-hidden="true"></i>
+      <p>Escaneie um código para começar.</p>
+    </div>
+
+    <footer class="rodape" id="rodape" style="display:none" aria-live="polite">
+      <span class="rodape-label">Total do carrinho</span>
+      <span class="rodape-total" id="rodape-total">R$ 0,00</span>
+    </footer>
+
+  </section>
+
+  <!-- ==================== PANEL IMPORTAR ==================== -->
+  <section class="panel" id="panel-importar" role="tabpanel">
+
+    <div class="import-box">
+      <div class="field-group">
+        <label for="import-origem">QR Code / chave NFC-e</label>
+        <div class="input-with-btn">
+          <div class="input-icon-wrap" style="flex:1">
+            <i class="ti ti-qrcode input-icon" aria-hidden="true"></i>
+            <input type="text" id="import-origem" placeholder="Chave de acesso com 44 dígitos ou link do QR da NFC-e" autocomplete="off" />
+          </div>
+          <button class="btn-camera" id="btn-nfce-camera" onclick="toggleNfceCamera()" title="Ler QR da NFC-e" aria-label="Ler QR da NFC-e">
+            <i class="ti ti-camera" aria-hidden="true"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="camera-area" id="nfce-camera-area" style="display:none">
+        <div class="camera-header">
+          <span><i class="ti ti-qrcode" aria-hidden="true"></i> Aponte para o QR Code da nota</span>
+          <button class="btn-close-camera" onclick="fecharCamera()" aria-label="Fechar câmera">
+            <i class="ti ti-x" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div class="video-wrap">
+          <video id="nfce-video-scanner" autoplay muted playsinline></video>
+          <div class="scan-line"></div>
+          <div class="scan-corners">
+            <span class="corner tl"></span>
+            <span class="corner tr"></span>
+            <span class="corner bl"></span>
+            <span class="corner br"></span>
+          </div>
+        </div>
+        <p class="camera-tip">Ao ler, a chave da NFC-e fica preenchida para vincular os rascunhos.</p>
+      </div>
+
+      <div class="import-status" id="import-status" role="status" aria-live="polite"></div>
+
+      <div class="field-group">
+        <label for="import-pdf">PDF da nota</label>
+        <div class="pdf-picker">
+          <input type="file" id="import-pdf" accept="application/pdf" onchange="onPdfSelecionado()" />
+          <label class="btn-sm pdf-pick-btn" for="import-pdf">
+            <i class="ti ti-folder-open" aria-hidden="true"></i> Escolher PDF
+          </label>
+          <span class="pdf-file-name" id="import-pdf-name">Nenhum PDF selecionado</span>
+          <button class="btn-sm" onclick="importarPdfSelecionado()">
+            <i class="ti ti-file-import" aria-hidden="true"></i> Ler PDF
+          </button>
+        </div>
+      </div>
+
+      <div class="field-group">
+        <label for="import-texto">Itens para rascunho</label>
+        <textarea id="import-texto" placeholder="codigo; nome; preco; imagem"></textarea>
+      </div>
+
+      <div class="import-actions">
+        <button class="btn-add" onclick="importarRascunhos()">
+          <i class="ti ti-file-import" aria-hidden="true"></i>
+          <span>Importar rascunhos</span>
+        </button>
+        <button class="btn-sm danger" id="btn-limpar-rascunhos" onclick="limparRascunhos()" style="display:none">
+          <i class="ti ti-trash" aria-hidden="true"></i> Limpar rascunhos
+        </button>
+        <span class="banco-count" id="rascunho-count">0 rascunhos</span>
+      </div>
+    </div>
+
+    <div class="rascunho-lista" id="rascunho-lista" role="list"></div>
+
+    <div class="empty-state" id="empty-rascunhos">
+      <i class="ti ti-clipboard-list" aria-hidden="true"></i>
+      <p>Nenhum rascunho importado.</p>
+    </div>
+
+  </section>
+
+  <!-- ==================== PANEL BANCO ==================== -->
+  <section class="panel" id="panel-banco" role="tabpanel">
+
+    <div class="banco-toolbar">
+      <div class="input-icon-wrap" style="flex:1">
+        <i class="ti ti-search input-icon" aria-hidden="true"></i>
+        <input type="text" id="busca-banco" placeholder="Buscar por nome ou código..." oninput="renderBanco()" />
+      </div>
+      <span class="banco-count" id="banco-count">0 produtos</span>
+    </div>
+
+    <div class="banco-lista" id="banco-lista" role="list"></div>
+
+    <div class="empty-state" id="empty-banco">
+      <i class="ti ti-archive" aria-hidden="true"></i>
+      <p>Nenhum produto cadastrado ainda.<br>Produtos são salvos automaticamente ao adicionar no carrinho.</p>
+    </div>
+
+  </section>
+
+</div><!-- /app-wrapper -->
+
+<!-- LOADING OVERLAY -->
+<div class="loading-overlay" id="loading-overlay" style="display:none" aria-live="polite">
+  <div class="loading-box">
+    <div class="spinner"></div>
+    <p id="loading-msg">Buscando produto...</p>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div class="toast" id="toast" role="alert" aria-live="assertive"></div>
+
+<script src="firebase-config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

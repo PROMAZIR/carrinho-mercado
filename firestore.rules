@@ -1,0 +1,117 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: usuarios/{userId}/produtos
+    // Document ID: product code, usually EAN/GTIN.
+    // Fields:
+    //   - cod: string required, equal to document ID.
+    //   - nome: string required, 1..160 chars.
+    //   - preco: number required, > 0 and <= 100000.
+    //   - imagem: string required, empty or http/https URL up to 1000 chars.
+    //   - origem, marca, codigoAnterior, nfce: string required, size-limited.
+    //   - updatedAt: timestamp required.
+    //
+    // Collection: usuarios/{userId}/rascunhos
+    // Document ID: generated draft id.
+    // Fields:
+    //   - id: string required, equal to document ID.
+    //   - cod: string required, empty or product code up to 64 chars.
+    //   - nome: string required, 1..160 chars.
+    //   - preco: number required, >= 0 and <= 100000.
+    //   - imagem: string required, empty or http/https URL up to 1000 chars.
+    //   - origem, nfce: string required, size-limited.
+    //   - ordem: number required, 0..100000.
+    //   - updatedAt: timestamp required.
+    //
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidUrlOrEmpty(value) {
+      return value is string &&
+        value.size() <= 1000 &&
+        (value == '' || value.matches('^https?://.*$'));
+    }
+
+    function isValidString(value, minSize, maxSize) {
+      return value is string &&
+        value.size() >= minSize &&
+        value.size() <= maxSize;
+    }
+
+    function isValidTimestamp(value) {
+      return value is timestamp &&
+        value <= request.time + duration.value(1, 'm');
+    }
+
+    function isValidProduto(produtoId) {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+          'cod', 'nome', 'preco', 'imagem', 'origem', 'marca',
+          'codigoAnterior', 'nfce', 'updatedAt'
+        ]) &&
+        data.keys().hasAll(['cod', 'nome', 'preco', 'imagem', 'origem', 'marca', 'codigoAnterior', 'nfce', 'updatedAt']) &&
+        data.cod == produtoId &&
+        isValidString(data.cod, 1, 64) &&
+        isValidString(data.nome, 1, 160) &&
+        data.preco is number &&
+        data.preco > 0 &&
+        data.preco <= 100000 &&
+        isValidUrlOrEmpty(data.imagem) &&
+        isValidString(data.origem, 0, 80) &&
+        isValidString(data.marca, 0, 80) &&
+        isValidString(data.codigoAnterior, 0, 64) &&
+        isValidString(data.nfce, 0, 44) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRascunho(rascunhoId) {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+          'id', 'cod', 'nome', 'preco', 'imagem', 'origem',
+          'nfce', 'ordem', 'updatedAt'
+        ]) &&
+        data.keys().hasAll(['id', 'cod', 'nome', 'preco', 'imagem', 'origem', 'nfce', 'ordem', 'updatedAt']) &&
+        data.id == rascunhoId &&
+        isValidString(data.id, 1, 80) &&
+        isValidString(data.cod, 0, 64) &&
+        isValidString(data.nome, 1, 160) &&
+        data.preco is number &&
+        data.preco >= 0 &&
+        data.preco <= 100000 &&
+        isValidUrlOrEmpty(data.imagem) &&
+        isValidString(data.origem, 0, 80) &&
+        isValidString(data.nfce, 0, 44) &&
+        data.ordem is number &&
+        data.ordem >= 0 &&
+        data.ordem <= 100000 &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    match /usuarios/{userId}/produtos/{produtoId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidProduto(produtoId);
+      allow delete: if isOwner(userId);
+    }
+
+    match /usuarios/{userId}/rascunhos/{rascunhoId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidRascunho(rascunhoId);
+      allow delete: if isOwner(userId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
